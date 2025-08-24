@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PP OSM Tile Downloader</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet.js for the interactive map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Leaflet.draw for region selection -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+
+    <style>
+        /* Custom styles for a better look and feel */
+        body {
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f2f5;
+        }
+        #map {
+            flex-grow: 1;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .leaflet-draw-toolbar a {
+            background-color: white !important;
+            border-radius: 0.375rem !important;
+        }
+        .leaflet-draw-actions a {
+            background-color: #4f46e5 !important;
+            color: white !important;
+        }
+         .leaflet-draw-actions a:hover {
+            background-color: #4338ca !important;
+        }
+        .custom-button {
+            transition: all 0.2s ease-in-out;
+        }
+        .custom-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        .custom-button:disabled {
+            transform: none;
+            box-shadow: none;
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="flex flex-col h-screen bg-gray-100 text-gray-800">
+
+    <!-- Main container -->
+    <div class="flex flex-col md:flex-row flex-grow p-4 gap-4">
+
+        <!-- Left Panel: Controls -->
+        <div class="w-full md:w-96 bg-white p-6 rounded-lg shadow-lg flex flex-col gap-6 order-2 md:order-1">
+            <div class="flex justify-between items-center">
+                <h1 class="text-2xl font-bold text-indigo-600">PP OSM Tile Downloader</h1>
+                <button id="help-btn" class="text-indigo-600 hover:text-indigo-800" title="Help">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Step 1: Zoom Level -->
+            <div>
+                <label for="zoom-slider" class="block text-lg font-semibold text-gray-700">Max Zoom Level: <span id="zoom-value" class="font-bold text-indigo-600">10</span></label>
+                <p class="text-xs text-gray-500 mb-2">Levels 0-4 download the whole world. Levels 5+ download only the selected region.</p>
+                <input id="zoom-slider" type="range" min="0" max="16" value="10" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+            </div>
+
+            <!-- Step 2: Estimations -->
+            <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                <h2 class="text-lg font-semibold text-gray-700 mb-2">Estimations</h2>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Total Tiles:</span>
+                        <span id="tile-count" class="font-semibold text-gray-800">0</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Estimated Size:</span>
+                        <span id="download-size" class="font-semibold text-gray-800">0 MB</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Step 3: Selection and Download Buttons -->
+            <div class="flex flex-col gap-3">
+                <div class="flex gap-3">
+                    <button id="select-btn" class="custom-button w-full bg-white border border-indigo-600 text-indigo-600 font-bold py-3 px-4 rounded-lg shadow-sm hover:bg-indigo-50">Select Region</button>
+                    <button id="clear-btn" disabled class="custom-button w-full bg-white border border-gray-400 text-gray-500 font-bold py-3 px-4 rounded-lg shadow-sm hover:bg-gray-50 disabled:bg-gray-200 disabled:cursor-not-allowed">Clear</button>
+                </div>
+                <button id="download-btn" disabled class="custom-button w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed">
+                    Select a Region to Enable
+                </button>
+                <button id="stop-btn" class="hidden custom-button w-full bg-red-600 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-red-700">
+                    Stop Download
+                </button>
+            </div>
+
+            <!-- Progress and Status -->
+            <div class="mt-auto">
+                <div id="progress-container" class="hidden">
+                    <div class="flex justify-between mb-1">
+                        <span id="progress-label" class="text-base font-medium text-indigo-700">Downloading...</span>
+                        <span id="progress-percentage" class="text-sm font-medium text-indigo-700">0%</span>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-2.5">
+                        <div id="progress-bar" class="bg-indigo-600 h-2.5 rounded-full" style="width: 0%"></div>
+                    </div>
+                </div>
+                <p id="status" class="text-center text-sm text-gray-600 mt-2 h-5">Please draw a rectangle on the map.</p>
+            </div>
+        </div>
+
+        <!-- Right Panel: Map -->
+        <div class="flex-grow order-1 md:order-2">
+            <div id="map" class="w-full h-full min-h-[300px] md:min-h-0"></div>
+        </div>
+    </div>
+
+    <!-- Help Modal -->
+    <div id="help-modal-overlay" class="hidden fixed inset-0 bg-black bg-opacity-50 transition-opacity duration-300" style="z-index: 2000;"></div>
+    <div id="help-modal" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-lg shadow-2xl p-8 w-11/12 max-w-2xl transition-transform duration-300 scale-95" style="z-index: 2001;">
+        <h2 class="text-2xl font-bold text-indigo-600 mb-6">How to Use This Tool</h2>
+        
+        <div class="space-y-6 text-gray-700">
+            <div>
+                <h3 class="font-semibold text-lg mb-2 text-gray-800">1. How to Use the Webpage</h3>
+                <ol class="list-decimal list-inside space-y-1 pl-2">
+                    <li>Use the <strong>slider</strong> to set the maximum zoom level you want to download.</li>
+                    <li>Click the <strong>"Select Region"</strong> button and draw a rectangle on the map.</li>
+                    <li>Click the <strong>"Start Download"</strong> button.</li>
+                    <li>Your browser will ask you to select a folder. This will be the main folder for your map tiles.</li>
+                </ol>
+            </div>
+            
+            <div>
+                <h3 class="font-semibold text-lg mb-2 text-gray-800">2. Using Tiles with Portapack</h3>
+                <p>Once the download is complete, navigate to the folder you selected. You will see subfolders named by zoom level (e.g., "10", "11"). Copy all of these numbered folders into the <code>/OSM</code> directory on your Portapack's SD card.</p>
+            </div>
+
+            <div>
+                <h3 class="font-semibold text-lg mb-2 text-gray-800">3. Incremental Downloads</h3>
+                <p>This tool will not overwrite existing tiles. You can run the downloader multiple times for different regions or zoom levels, and it will add the new tiles to your collection. This allows you to build up a large map over time.</p>
+            </div>
+        </div>
+
+        <button id="close-help-btn" class="absolute top-4 right-4 text-gray-400 hover:text-gray-700">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+    </div>
+
+    <script>
+        // --- Global State & Configuration ---
+        const MAX_AVAILABLE_ZOOM = 16; // Easily change the max zoom level here
+        let selectedBounds = null;
+        let maxZoom = 10;
+        let totalTiles = 0;
+        const BMP_TILE_SIZE_BYTES = 196662;
+        const TILE_WIDTH = 256;
+        const TILE_HEIGHT = 256;
+        let rectangleDrawer;
+        let isDownloadCancelled = false;
+
+        // --- UI Elements ---
+        const zoomSlider = document.getElementById('zoom-slider');
+        const zoomValue = document.getElementById('zoom-value');
+        const tileCountEl = document.getElementById('tile-count');
+        const downloadSizeEl = document.getElementById('download-size');
+        const downloadBtn = document.getElementById('download-btn');
+        const selectBtn = document.getElementById('select-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const statusEl = document.getElementById('status');
+        const progressContainer = document.getElementById('progress-container');
+        const progressBar = document.getElementById('progress-bar');
+        const progressLabel = document.getElementById('progress-label');
+        const progressPercentage = document.getElementById('progress-percentage');
+        const helpBtn = document.getElementById('help-btn');
+        const helpModal = document.getElementById('help-modal');
+        const helpModalOverlay = document.getElementById('help-modal-overlay');
+        const closeHelpBtn = document.getElementById('close-help-btn');
+
+        // --- Initial Setup ---
+        checkBrowserCompatibility();
+        zoomSlider.max = MAX_AVAILABLE_ZOOM; // Set slider max from global variable
+
+        // --- Map Initialization ---
+        const map = L.map('map').setView([51.505, -0.09], 3);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: MAX_AVAILABLE_ZOOM, // Use global variable for map layer
+            attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(map);
+
+        // --- Leaflet.draw Initialization ---
+        const drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+        const drawControl = new L.Control.Draw({
+            draw: {
+                polygon: false, polyline: false, circle: false, marker: false, circlemarker: false,
+                rectangle: { shapeOptions: { color: '#4f46e5', weight: 3, fillOpacity: 0.1 } }
+            },
+            edit: { featureGroup: drawnItems, remove: true }
+        });
+        rectangleDrawer = new L.Draw.Rectangle(map, drawControl.options.draw.rectangle);
+
+        // --- Event Listeners ---
+        zoomSlider.addEventListener('input', (e) => {
+            maxZoom = parseInt(e.target.value, 10);
+            zoomValue.textContent = maxZoom;
+            updateEstimates();
+        });
+
+        selectBtn.addEventListener('click', () => rectangleDrawer.enable());
+        clearBtn.addEventListener('click', clearSelection);
+        stopBtn.addEventListener('click', () => {
+            isDownloadCancelled = true;
+            statusEl.textContent = 'Stopping download...';
+        });
+        downloadBtn.addEventListener('click', startDownload);
+        
+        helpBtn.addEventListener('click', () => {
+            helpModal.classList.remove('hidden');
+            helpModalOverlay.classList.remove('hidden');
+        });
+        closeHelpBtn.addEventListener('click', () => {
+            helpModal.classList.add('hidden');
+            helpModalOverlay.classList.add('hidden');
+        });
+        helpModalOverlay.addEventListener('click', () => {
+            helpModal.classList.add('hidden');
+            helpModalOverlay.classList.add('hidden');
+        });
+
+        map.on(L.Draw.Event.CREATED, (event) => {
+            const layer = event.layer;
+            drawnItems.clearLayers();
+            drawnItems.addLayer(layer);
+            selectedBounds = layer.getBounds();
+            updateEstimates();
+            downloadBtn.disabled = false;
+            downloadBtn.textContent = 'Start Download';
+            statusEl.textContent = 'Region selected. Ready to download.';
+            selectBtn.disabled = true;
+            clearBtn.disabled = false;
+        });
+        
+        function clearSelection() {
+            drawnItems.clearLayers();
+            selectedBounds = null;
+            updateEstimates();
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = 'Select a Region to Enable';
+            statusEl.textContent = 'Please draw a rectangle on the map.';
+            selectBtn.disabled = false;
+            clearBtn.disabled = true;
+        }
+
+        // --- Core Logic ---
+
+        function checkBrowserCompatibility() {
+            if (!('showDirectoryPicker' in window)) {
+                const body = document.querySelector('body');
+                const warningBanner = document.createElement('div');
+                warningBanner.className = 'bg-red-600 text-white text-center p-2 font-semibold';
+                warningBanner.textContent = 'Warning: This page requires an up-to-date, Chromium-based browser (like Chrome or Edge) to function.';
+                body.prepend(warningBanner);
+                
+                zoomSlider.disabled = true;
+                selectBtn.disabled = true;
+                clearBtn.disabled = true;
+                downloadBtn.disabled = true;
+                statusEl.textContent = 'Browser not supported.';
+            }
+        }
+
+        function latLonToTileNumbers(lat, lon, zoom) {
+            const n = Math.pow(2, zoom);
+            const xtile = Math.floor(n * ((lon + 180) / 360));
+            const latRad = lat * Math.PI / 180;
+            const ytile = Math.floor(n * (1 - (Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI)) / 2);
+            return { x: xtile, y: ytile };
+        }
+
+        function calculateTileCount() {
+            let count = 0;
+            for (let z = 0; z <= maxZoom; z++) {
+                if (z <= 4) {
+                    count += Math.pow(4, z);
+                } else {
+                    if (!selectedBounds) continue;
+                    const northWest = latLonToTileNumbers(selectedBounds.getNorth(), selectedBounds.getWest(), z);
+                    const southEast = latLonToTileNumbers(selectedBounds.getSouth(), selectedBounds.getEast(), z);
+                    const xCount = (southEast.x - northWest.x + 1);
+                    const yCount = (southEast.y - northWest.y + 1);
+                    if (xCount > 0 && yCount > 0) {
+                        count += xCount * yCount;
+                    }
+                }
+            }
+            return count;
+        }
+
+        function calculateTilesToDownload() {
+            const tiles = [];
+            for (let z = 0; z <= maxZoom; z++) {
+                if (z <= 4) {
+                    const numTiles = Math.pow(2, z);
+                    for (let x = 0; x < numTiles; x++) {
+                        for (let y = 0; y < numTiles; y++) {
+                            tiles.push({ z, x, y });
+                        }
+                    }
+                } else {
+                    if (!selectedBounds) continue;
+                    const northWest = latLonToTileNumbers(selectedBounds.getNorth(), selectedBounds.getWest(), z);
+                    const southEast = latLonToTileNumbers(selectedBounds.getSouth(), selectedBounds.getEast(), z);
+                    for (let x = northWest.x; x <= southEast.x; x++) {
+                        for (let y = northWest.y; y <= southEast.y; y++) {
+                            tiles.push({ z, x, y });
+                        }
+                    }
+                }
+            }
+            return tiles;
+        }
+
+        function updateEstimates() {
+            if (!selectedBounds && maxZoom > 4) {
+                totalTiles = 0;
+            } else {
+                totalTiles = calculateTileCount();
+            }
+            
+            const totalSizeBytes = totalTiles * BMP_TILE_SIZE_BYTES;
+            const totalSizeMb = totalSizeBytes / (1024 * 1024);
+            
+            if (totalSizeMb > 1024) {
+                const totalSizeGb = totalSizeMb / 1024;
+                downloadSizeEl.textContent = `${totalSizeGb.toFixed(2)} GB`;
+            } else {
+                downloadSizeEl.textContent = `${totalSizeMb.toFixed(2)} MB`;
+            }
+            
+            tileCountEl.textContent = totalTiles.toLocaleString();
+        }
+        
+        async function startDownload() {
+            try {
+                const dirHandle = await window.showDirectoryPicker();
+                
+                isDownloadCancelled = false;
+                downloadBtn.classList.add('hidden');
+                stopBtn.classList.remove('hidden');
+                selectBtn.disabled = true;
+                clearBtn.disabled = true;
+                zoomSlider.disabled = true;
+                progressContainer.classList.remove('hidden');
+                statusEl.textContent = 'Preparing download...';
+
+                const tiles = calculateTilesToDownload();
+                let processedCount = 0;
+
+                for (const tile of tiles) {
+                    if (isDownloadCancelled) break;
+
+                    const { z, x, y } = tile;
+                    let tileExists = false;
+
+                    try {
+                        const zoomDirHandle = await dirHandle.getDirectoryHandle(z.toString());
+                        const xDirHandle = await zoomDirHandle.getDirectoryHandle(x.toString());
+                        await xDirHandle.getFileHandle(`${y}.bmp`);
+                        tileExists = true;
+                    } catch (err) {
+                        if (err.name !== 'NotFoundError') {
+                            console.error(`Error checking file existence for ${z}/${x}/${y}.bmp:`, err);
+                        }
+                    }
+
+                    if (tileExists) {
+                        processedCount++;
+                        updateProgress(Math.round((processedCount / totalTiles) * 100), processedCount, totalTiles);
+                        continue;
+                    }
+
+                    const tileUrl = `https://a.tile.openstreetmap.org/${z}/${x}/${y}.png`;
+                    try {
+                        const response = await fetch(tileUrl);
+                        if (!response.ok) {
+                           console.warn(`Tile not found (404): ${tileUrl}`);
+                           continue;
+                        }
+                        const pngBlob = await response.blob();
+                        const bmpBlob = await convertPngToBmp(pngBlob);
+                        
+                        const zoomDirHandle = await dirHandle.getDirectoryHandle(z.toString(), { create: true });
+                        const xDirHandle = await zoomDirHandle.getDirectoryHandle(x.toString(), { create: true });
+                        const fileHandle = await xDirHandle.getFileHandle(`${y}.bmp`, { create: true });
+                        const writable = await fileHandle.createWritable();
+                        await writable.write(bmpBlob);
+                        await writable.close();
+
+                    } catch (fetchError) {
+                        console.error(`Failed to fetch or save tile ${tileUrl}`, fetchError);
+                    }
+
+                    processedCount++;
+                    updateProgress(Math.round((processedCount / totalTiles) * 100), processedCount, totalTiles);
+                }
+
+                if (isDownloadCancelled) {
+                    statusEl.textContent = 'Download stopped by user.';
+                } else {
+                    statusEl.textContent = 'Download complete!';
+                    progressLabel.textContent = 'Finished';
+                }
+
+            } catch (err) {
+                if (err.name === 'AbortError') {
+                    statusEl.textContent = 'Directory selection cancelled.';
+                } else {
+                    statusEl.textContent = 'An error occurred.';
+                    console.error(err);
+                }
+            } finally {
+                downloadBtn.classList.remove('hidden');
+                stopBtn.classList.add('hidden');
+                downloadBtn.disabled = !selectedBounds;
+                selectBtn.disabled = !!selectedBounds;
+                clearBtn.disabled = !selectedBounds;
+                zoomSlider.disabled = false;
+            }
+        }
+
+        function updateProgress(percentage, current, total) {
+            progressBar.style.width = `${percentage}%`;
+            progressPercentage.textContent = `${percentage}%`;
+            progressLabel.textContent = `Processing ${current.toLocaleString()} / ${total.toLocaleString()}`;
+        }
+        
+        function convertPngToBmp(pngBlob) {
+            return new Promise((resolve, reject) => {
+                const imageUrl = URL.createObjectURL(pngBlob);
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = TILE_WIDTH;
+                    canvas.height = TILE_HEIGHT;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+                    URL.revokeObjectURL(imageUrl);
+                    const imageData = ctx.getImageData(0, 0, TILE_WIDTH, TILE_HEIGHT);
+                    const bmpBlob = createBmpBlob(imageData);
+                    resolve(bmpBlob);
+                };
+                img.onerror = (err) => {
+                    URL.revokeObjectURL(imageUrl);
+                    reject(err);
+                };
+                img.src = imageUrl;
+            });
+        }
+
+        function createBmpBlob(imageData) {
+            const { width, height, data } = imageData;
+            const rowPadding = (4 - (width * 3) % 4) % 4;
+            const rowSize = width * 3 + rowPadding;
+            const pixelDataSize = rowSize * height;
+            const fileSize = 54 + pixelDataSize;
+            const buffer = new ArrayBuffer(fileSize);
+            const view = new DataView(buffer);
+
+            view.setUint16(0, 0x424D, false); // 'BM'
+            view.setUint32(2, fileSize, true);
+            view.setUint32(6, 0, true);
+            view.setUint32(10, 54, true);
+            view.setUint32(14, 40, true);
+            view.setInt32(18, width, true);
+            view.setInt32(22, height, true);
+            view.setUint16(26, 1, true);
+            view.setUint16(28, 24, true);
+            view.setUint32(30, 0, true);
+            view.setUint32(34, pixelDataSize, true);
+            view.setInt32(38, 0, true);
+            view.setInt32(42, 0, true);
+            view.setUint32(46, 0, true);
+            view.setUint32(50, 0, true);
+
+            let offset = 54;
+            for (let y = height - 1; y >= 0; y--) {
+                for (let x = 0; x < width; x++) {
+                    const i = (y * width + x) * 4;
+                    view.setUint8(offset++, data[i + 2]); // Blue
+                    view.setUint8(offset++, data[i + 1]); // Green
+                    view.setUint8(offset++, data[i]);     // Red
+                }
+                for (let p = 0; p < rowPadding; p++) {
+                    view.setUint8(offset++, 0);
+                }
+            }
+            return new Blob([buffer], { type: 'image/bmp' });
+        }
+    </script>
+</body>
+</html>
