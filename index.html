@@ -178,7 +178,7 @@
     <script>
         // --- Global State & Configuration ---
         const GLOBAL_MAX_ZOOM = 17;
-        const BMP_TILE_SIZE_BYTES = 196662;
+        const BMP_TILE_SIZE_BYTES = 131126;
         const TILE_WIDTH = 256;
         const TILE_HEIGHT = 256;
         const TIME_SAMPLE_SIZE = 20;
@@ -467,7 +467,10 @@
                             const tileUrl = currentTileUrlTemplate.replace('{s}', ['a', 'b', 'c'][Math.floor(Math.random() * 3)]).replace('{r}', '').replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
                             try {
-                                const response = await fetch(tileUrl, { referrerPolicy: 'no-referrer' });
+                                const response = await fetch(tileUrl, { referrerPolicy: 'no-referrer',
+                        headers: {
+                            'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+                        } });
                                 if (response.ok) {
                                     const pngBlob = await response.blob();
                                     const bmpBlob = await convertPngToBmp(pngBlob);
@@ -483,7 +486,7 @@
                             } catch (fetchError) {
                                 console.error(`Failed to fetch or save tile ${tileUrl}`, fetchError);
                             }
-
+							await new Promise(r => setTimeout(r, 100));
                             const duration = performance.now() - startTime;
                             downloadTimes.push(duration);
                             if (downloadTimes.length > TIME_SAMPLE_SIZE) downloadTimes.shift();
@@ -570,36 +573,45 @@
 
         function createBmpBlob(imageData) {
             const { width, height, data } = imageData;
-            const rowPadding = (4 - (width * 3) % 4) % 4;
-            const rowSize = width * 3 + rowPadding;
+            const rowPadding = (4 - (width * 2) % 4) % 4; // 2 bytes per pixel
+            const rowSize = width * 2 + rowPadding;
             const pixelDataSize = rowSize * height;
-            const fileSize = 54 + pixelDataSize;
+            const pixelDataOffset = 54; // 14-byte file header + 40-byte DIB header
+            const fileSize = pixelDataOffset + pixelDataSize;
             const buffer = new ArrayBuffer(fileSize);
             const view = new DataView(buffer);
 
+            // File Header (14 bytes)
             view.setUint16(0, 0x424D, false); // 'BM'
             view.setUint32(2, fileSize, true);
             view.setUint32(6, 0, true);
-            view.setUint32(10, 54, true);
+            view.setUint32(10, pixelDataOffset, true);
+
+            // DIB Header (BITMAPINFOHEADER - 40 bytes)
             view.setUint32(14, 40, true);
             view.setInt32(18, width, true);
             view.setInt32(22, height, true);
             view.setUint16(26, 1, true);
-            view.setUint16(28, 24, true);
-            view.setUint32(30, 0, true);
+            view.setUint16(28, 16, true); // 16 bits per pixel
+            view.setUint32(30, 0, true);  // BI_RGB, no compression
             view.setUint32(34, pixelDataSize, true);
             view.setInt32(38, 0, true);
             view.setInt32(42, 0, true);
             view.setUint32(46, 0, true);
             view.setUint32(50, 0, true);
 
-            let offset = 54;
+            let offset = pixelDataOffset;
             for (let y = height - 1; y >= 0; y--) {
                 for (let x = 0; x < width; x++) {
                     const i = (y * width + x) * 4;
-                    view.setUint8(offset++, data[i + 2]); // Blue
-                    view.setUint8(offset++, data[i + 1]); // Green
-                    view.setUint8(offset++, data[i]);     // Red
+                    const r = data[i];
+                    const g = data[i + 1];
+                    const b = data[i + 2];
+                    
+                    // Convert to RGBA5551 format (A1R5G5B5), with alpha hardcoded to 1 (opaque)
+                    const rgba5551 = (1 << 15) | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+                    view.setUint16(offset, rgba5551, true);
+                    offset += 2;
                 }
                 for (let p = 0; p < rowPadding; p++) {
                     view.setUint8(offset++, 0);
